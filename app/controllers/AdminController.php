@@ -365,8 +365,8 @@ class AdminController extends Controller {
                 $rowErrors[] = "price must be a positive number";
             }
 
-            if (!is_numeric($stock) || $stock < 0 || $stock != (int)$stock) {
-                $rowErrors[] = "stock must be a non-negative integer";
+            if (!is_numeric($stock) || $stock <= 0 || $stock != (int)$stock) {
+                $rowErrors[] = "stock must be a positive integer";
             }
 
             if (empty($categoryName)) {
