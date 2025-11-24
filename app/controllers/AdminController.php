@@ -243,5 +243,182 @@ class AdminController extends Controller {
             }
         }
     }
+
+    public function downloadProductsCsv() {
+        $this->requireAdmin();
+
+        $productModel = new Product();
+        $products = $productModel->getProductsWithCategory();
+
+        header('Content-Type: text/csv');
+        header('Content-Disposition: attachment; filename="products' . '.csv"');
+
+        $output = fopen('php://output', 'w');
+
+        fputcsv($output, ['id', 'name', 'description', 'price', 'stock', 'category']);
+
+        foreach ($products as $product) {
+            fputcsv($output, [
+                $product['id'],
+                $product['name'],
+                $product['description'],
+                $product['price'],
+                $product['stock'],
+                $product['category_name']
+            ]);
+        }
+
+        fclose($output);
+        exit;
+    }
+
+    public function uploadProductsCsv() {
+        $this->requireAdmin();
+
+
+        if (!isset($_FILES['csv_file']) || $_FILES['csv_file']['error'] !== UPLOAD_ERR_OK) {
+            $this->jsonResponse(['success' => false, 'message' => 'No file uploaded or upload error occurred'], 400);
+        }
+
+        $file = $_FILES['csv_file'];
+
+        $fileExt = strtolower(pathinfo($file['name'], PATHINFO_EXTENSION));
+        if ($fileExt !== 'csv') {
+            $this->jsonResponse(['success' => false, 'message' => 'Only CSV files are allowed'], 400);
+        }
+
+        $handle = fopen($file['tmp_name'], 'r');
+        if ($handle === false) {
+            $this->jsonResponse(['success' => false, 'message' => 'Failed to open CSV file'], 500);
+        }
+
+        $header = fgetcsv($handle);
+        if ($header === false) {
+            fclose($handle);
+            $this->jsonResponse(['success' => false, 'message' => 'CSV file is empty'], 400);
+        }
+
+        $requiredColumns = ['name', 'price', 'stock', 'category'];
+        $optionalColumns = ['description'];
+        $allowedColumns = array_merge($requiredColumns, $optionalColumns);
+
+        $missingColumns = array_diff($requiredColumns, $header);
+        if (!empty($missingColumns)) {
+            fclose($handle);
+            $this->jsonResponse([
+                'success' => false,
+                'message' => 'Missing required columns: ' . implode(', ', $missingColumns)
+            ], 400);
+        }
+
+        $extraColumns = array_diff($header, $allowedColumns);
+        if (!empty($extraColumns)) {
+            fclose($handle);
+            $this->jsonResponse([
+                'success' => false,
+                'message' => 'Unexpected columns found: ' . implode(', ', $extraColumns) . '. Allowed columns: '
+                    . implode(', ', $allowedColumns)
+            ], 400);
+        }
+
+        $columnMap = array_flip($header);
+
+        $productModel = new Product();
+        $categoryModel = new Category();
+
+        $categories = $categoryModel->findAll();
+
+        $categoryMap = [];
+        foreach ($categories as $category) {
+            $categoryMap[strtolower($category['name'])] = $category['id'];
+        }
+
+        $errors = [];
+        $successCount = 0;
+        $rowNumber = 1;
+
+        while (($row = fgetcsv($handle)) !== false) {
+            $rowNumber++;
+
+            if (empty(array_filter($row))) {
+                continue;
+            }
+
+            if (count($row) !== count($header)) {
+                $errors[] = "Row $rowNumber: Column count mismatch";
+                continue;
+            }
+
+            $name = isset($columnMap['name']) ? trim($row[$columnMap['name']]) : '';
+            $description = isset($columnMap['description']) ? trim($row[$columnMap['description']]) : '';
+            $price = isset($columnMap['price']) ? trim($row[$columnMap['price']]) : '';
+            $stock = isset($columnMap['stock']) ? trim($row[$columnMap['stock']]) : '';
+            $categoryName = isset($columnMap['category']) ? trim($row[$columnMap['category']]) : '';
+
+            $rowErrors = [];
+
+            if (empty($name)) {
+                $rowErrors[] = "name is required";
+            }
+
+            if (!is_numeric($price) || $price <= 0) {
+                $rowErrors[] = "price must be a positive number";
+            }
+
+            if (!is_numeric($stock) || $stock < 0 || $stock != (int)$stock) {
+                $rowErrors[] = "stock must be a non-negative integer";
+            }
+
+            if (empty($categoryName)) {
+                $rowErrors[] = "category is required";
+            } elseif (!isset($categoryMap[strtolower($categoryName)])) {
+                $rowErrors[] = "category '$categoryName' does not exist";
+            }
+
+            if (!empty($rowErrors)) {
+                $errors[] = "Row $rowNumber: " . implode(', ', $rowErrors);
+                continue;
+            }
+
+            $categoryId = $categoryMap[strtolower($categoryName)];
+
+            $success = $productModel->create([
+                'name' => $name,
+                'description' => $description,
+                'price' => (float)$price,
+                'stock' => (int)$stock,
+                'category_id' => (int)$categoryId,
+                'image' => 'default.jpg'
+            ]);
+
+            if ($success) {
+                $successCount++;
+            } else {
+                $errors[] = "Row $rowNumber: Failed to insert product";
+            }
+        }
+
+        fclose($handle);
+
+        if ($successCount > 0 && empty($errors)) {
+            $this->jsonResponse([
+                'success' => true,
+                'message' => "Successfully imported $successCount product(s)"
+            ]);
+        } elseif ($successCount > 0 && !empty($errors)) {
+            $this->jsonResponse([
+                'success' => true,
+                'message' => "Imported $successCount product(s) with " . count($errors) . " error(s)",
+                'errors' => $errors
+            ]);
+        } else {
+            $this->jsonResponse([
+                'success' => false,
+                'message' => 'Failed to import products',
+                'errors' => $errors
+            ], 400);
+        }
+    }
+
 }
 

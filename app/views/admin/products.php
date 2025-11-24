@@ -1,7 +1,12 @@
 <div class="container">
     <h1>Manage Products</h1>
 
-    <a href="<?php echo BASE_URL; ?>/admin/createProduct" class="btn btn-primary">Add New Product</a>
+    <div style="margin-bottom: 20px;">
+        <a href="<?php echo BASE_URL; ?>/admin/createProduct" class="btn btn-primary">Add New Product</a>
+        <a href="<?php echo BASE_URL; ?>/admin/downloadProductsCsv" class="btn btn-success">Download CSV</a>
+        <button onclick="document.getElementById('csvUploadInput').click()" class="btn btn-info">Upload CSV</button>
+        <input type="file" id="csvUploadInput" accept=".csv" style="display: none;" onchange="uploadCsv(this)">
+    </div>
 
     <div id="message"></div>
 
@@ -50,7 +55,7 @@ function deleteProduct(id) {
     .then(response => response.json())
     .then(data => {
         if (data.success) {
-            // Remove row from table
+
             document.querySelector(`tr[data-id="${id}"]`).remove();
             showMessage(data.message, 'success');
         } else {
@@ -62,15 +67,66 @@ function deleteProduct(id) {
     });
 }
 
+function uploadCsv(input) {
+    const file = input.files[0];
+
+    if (!file) {
+        return;
+    }
+
+    if (!file.name.endsWith('.csv')) {
+        showMessage('Please select a CSV file', 'error');
+        input.value = '';
+        return;
+    }
+
+    showMessage('Uploading CSV file...', 'info');
+
+    const formData = new FormData();
+    formData.append('csv_file', file);
+
+    fetch('<?php echo BASE_URL; ?>/admin/uploadProductsCsv', {
+        method: 'POST',
+        body: formData
+    })
+        .then(response => response.json())
+        .then(data => {
+            if (data.success) {
+                showMessage(data.message, 'success');
+                setTimeout(() => {
+                    location.reload();
+                }, 2000);
+            } else {
+                let errorMessage = data.message;
+                if (data.errors && data.errors.length > 0) {
+                    errorMessage += '\n' + data.errors.slice(0, 5).join('\n');
+                    if (data.errors.length > 5) {
+                        errorMessage += '\n... and ' + (data.errors.length - 5) + ' more error(s)';
+                    }
+                }
+                showMessage(errorMessage, 'error');
+            }
+        })
+        .catch(error => {
+            showMessage('An error occurred while uploading. Please try again.', 'error');
+        })
+        .finally(() => {
+            input.value = '';
+        });
+}
+
+
 function showMessage(message, type) {
     const messageDiv = document.getElementById('message');
     messageDiv.className = 'alert alert-' + type;
     messageDiv.textContent = message;
+    messageDiv.style.whiteSpace = 'pre-line'; // Allow line breaks
 
     setTimeout(() => {
         messageDiv.className = '';
         messageDiv.textContent = '';
-    }, 3000);
+        messageDiv.style.whiteSpace = 'normal';
+    }, 5000);
 }
 </script>
 
