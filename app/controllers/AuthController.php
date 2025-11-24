@@ -19,11 +19,15 @@ class AuthController extends Controller {
                 $_SESSION['role'] = $user['role'];
                 $_SESSION['full_name'] = $user['full_name'];
 
+                if (isset($_POST['ajax'])) {
+                    $this->jsonResponse(['success' => true, 'message' => 'User login successfull'], 200);
+                }
+
                 $this->redirect('home/index');
             } else {
-
-                $this->jsonResponse(['success' => false, 'message' => 'Invalid username or password'], 401);
-
+                if (isset($_POST['ajax'])) {
+                    $this->jsonResponse(['success' => false, 'message' => 'Invalid username or password'], 401);
+                }
                 $this->view('auth/login', ['error' => 'Invalid username or password']);
                 return;
             }
@@ -87,6 +91,9 @@ class AuthController extends Controller {
                     ]);
 
                     if ($success) {
+                        if (isset($_POST['ajax'])) {
+                            $this->jsonResponse(['success' => true, 'message' => 'Registration successful']);
+                        }
                         $this->redirect('auth/login');
                     } else {
                         $errors[] = 'Registration failed';
